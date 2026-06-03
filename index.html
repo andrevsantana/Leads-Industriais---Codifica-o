@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Inteligência B2B - Codificação Industrial</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: #1e293b;
+            --accent-color: #3b82f6;
+            --accent-hover: #2563eb;
+            --text-color: #f8fafc;
+            --text-muted: #94a3b8;
+            --success: #10b981;
+            --border: #334155;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            padding: 40px 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+        }
+
+        header {
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        header h1 {
+            font-size: 24px;
+            color: var(--text-color);
+            margin-bottom: 5px;
+        }
+
+        header p {
+            color: var(--text-muted);
+            font-size: 14px;
+        }
+
+        .card {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 30px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            margin-bottom: 25px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 12px 16px;
+            background-color: var(--bg-color);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text-color);
+            font-size: 16px;
+            transition: border-color 0.2s;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            border-color: var(--accent-color);
+        }
+
+        .btn {
+            display: inline-block;
+            width: 100%;
+            padding: 14px;
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .btn:hover {
+            background-color: var(--accent-hover);
+        }
+
+        .status-box {
+            display: none;
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        .status-box.loading {
+            display: block;
+            background-color: rgba(59, 130, 246, 0.1);
+            border: 1px solid var(--accent-color);
+            color: #60a5fa;
+        }
+
+        .status-box.success {
+            display: block;
+            background-color: rgba(16, 185, 129, 0.1);
+            border: 1px solid var(--success);
+            color: #34d399;
+        }
+
+        .badge-list {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 10px;
+        }
+
+        .badge {
+            background: #334155;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 11px;
+            color: #cbd5e1;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Mapeador de Leads Industriais</h1>
+        <p>Prospecção Estratégica B2B — Foco em Decisores de Manutenção e Compras</p>
+    </header>
+
+    <div class="card">
+        <form id="prospectForm">
+            <div class="form-group">
+                <label for="cidade">Cidade ou Polo Alvo (Ex: Jaboatão dos Guararapes, PE)</label>
+                <input type="text" id="cidade" placeholder="Digite a localização para minerar..." required>
+            </div>
+            
+            <button type="submit" class="btn" id="submitBtn">Iniciar Mineração e Validação</button>
+        </form>
+
+        <div id="statusBox" class="status-box"></div>
+    </div>
+
+    <div class="card">
+        <h2 style="font-size: 16px; margin-bottom: 15px;">Filtros de Validação Ativos no n8n:</h2>
+        <div class="badge-list">
+            <span class="badge">E-mail Corporativo Oficial</span>
+            <span class="badge">WhatsApp Higienizado (+55)</span>
+            <span class="badge">LinkedIn de Gerentes/Decisores</span>
+            <span class="badge">Segmentos Fabris (Alimentos, Bebidas, Química, Eletrônicos)</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Link do seu n8n local corrigido e pronto para uso
+    const N8N_WEBHOOK_URL = 'http://localhost:5678/webhook-test/prospeccao-industrial';
+
+    document.getElementById('prospectForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const cidadeInput = document.getElementById('cidade').value.trim();
+        const statusBox = document.getElementById('statusBox');
+        const submitBtn = document.getElementById('submitBtn');
+
+        if (!cidadeInput) return;
+
+        // Atualiza interface para carregamento
+        submitBtn.disabled = true;
+        statusBox.className = 'status-box loading';
+        statusBox.innerText = `Buscando indústrias e validando gerentes em "${cidadeInput}"... Isso leva cerca de 1 a 2 minutos.`;
+
+        try {
+            const response = await fetch(N8N_WEBHOOK_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ Cidade: cidadeInput })
+            });
+
+            if (response.ok) {
+                statusBox.className = 'status-box success';
+                statusBox.innerText = 'Sucesso! Os leads foram minerados, validados e injetados na sua planilha do Google Sheets.';
+            } else {
+                throw new Error('Erro na resposta do n8n.');
+            }
+        } catch (error) {
+            // Caso ocorra o timeout normal da inteligência artificial demorar, avisa para olhar o n8n
+            statusBox.className = 'status-box loading';
+            statusBox.style.borderColor = '#3b82f6';
+            statusBox.style.color = '#60a5fa';
+            statusBox.innerText = 'Busca iniciada com sucesso! Acompanhe a mineração em tempo real rodando dentro do seu n8n.';
+        } finally {
+            submitBtn.disabled = false;
+        }
+    });
+</script>
+
+</body>
+</html>

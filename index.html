@@ -378,6 +378,7 @@
     margin-right: 4px;
     text-decoration: none;
     display: inline-block;
+    font-weight: 600;
   }
   .action-btn:hover {
     background: var(--primary);
@@ -385,6 +386,8 @@
     border-color: var(--primary);
   }
   .action-btn.whatsapp:hover { background: #25d366; border-color: #25d366; }
+  .action-btn.linkedin { color: #0a66c2; border-color: #bfdbfe; background: #eff6ff; }
+  .action-btn.linkedin:hover { background: #0a66c2; color: white; border-color: #0a66c2; }
   .empty-state {
     text-align: center;
     padding: 60px 20px;
@@ -708,8 +711,8 @@
       <div class="card-header">
         <div class="card-title">📊 Resultados</div>
         <div id="resultActions" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-outline" onclick="exportarCsv()">
-            ⬇ Exportar CSV
+          <button type="button" class="btn btn-outline" onclick="exportarContatosCsv()">
+            ⬇ Exportar Contatos CSV
           </button>
           <button type="button" class="btn btn-success" id="btnSalvar" onclick="salvarSelecionados()" disabled>
             💾 Salvar Selecionados
@@ -719,7 +722,7 @@
       <div class="card-body">
         <div id="toolbarArea" class="hidden">
           <div class="toolbar">
-            <input type="text" class="search-input" id="filterInput" placeholder="Filtrar resultados...">
+            <input type="text" class="search-input" id="filterInput" placeholder="Filtrar por empresa, CNPJ, sócio, cidade ou LinkedIn...">
             <button type="button" class="btn btn-outline" onclick="toggleSelectAll()" id="btnToggleAll">☑ Selecionar Todos</button>
           </div>
         </div>
@@ -742,7 +745,8 @@
                     <th>Empresa</th>
                     <th>Segmento</th>
                     <th>Cidade/UF</th>
-                    <th>Telefone</th>
+                    <th>Telefone / E-mail</th>
+                    <th>LinkedIn</th>
                     <th>Situação</th>
                     <th style="width:120px;">Ações</th>
                   </tr>
@@ -782,7 +786,6 @@
 </div>
 
 <script>
-  // Substitua pela URL do seu Webhook de produção/teste no n8n
   const N8N_WEBHOOK_URL = 'https://SEU-N8N.exemplo.com/webhook/buscar-leads';
   const STORAGE_KEY = 'prospeccao_leads_salvos_v1';
 
@@ -871,7 +874,6 @@
     }
   }
 
-  // ============ MUNICÍPIOS DO ESTADO (IBGE) ============
   async function onUfChange() {
     const uf = document.getElementById('ufSelect').value;
     const cidadeSel = document.getElementById('cidadeSelect');
@@ -899,14 +901,19 @@
         cidadeSel.appendChild(opt);
       });
       cidadeSel.disabled = false;
-    } catch (err) {
+    } catch {
       cidadeSel.innerHTML = '<option value="">Todos os municípios (erro ao carregar)</option>';
       cidadeSel.disabled = false;
       showToast('Erro', 'Não foi possível carregar os municípios do estado.', 'error');
     }
   }
 
-  // ============ BUSCA VIA N8N ============
+  function normalizarUrlLinkedin(url) {
+    const limpa = String(url || '').trim();
+    if (!limpa) return '';
+    return /^https?:\/\//i.test(limpa) ? limpa : `https://${limpa}`;
+  }
+
   async function onBuscar(e) {
     e.preventDefault();
     const uf = document.getElementById('ufSelect').value;
@@ -939,23 +946,28 @@
       if (!resp.ok) throw new Error(`Erro HTTP ${resp.status}`);
       const data = await resp.json();
 
+      if (data && data.ok === false) {
+        throw new Error(data.validacao?.motivo || data.erro || 'Validação reprovou os filtros.');
+      }
+
       const rawItems = Array.isArray(data)
         ? data
         : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.data) ? data.data : []));
 
       leadsEncontrados = rawItems.map((item, idx) => ({
         id: String(item.id || item.cnpj || `${uf}-${cidade || 'all'}-${idx}`),
-        empresa: item.empresa || item.razaoSocial || item.nomeFantasia || 'Sem nome',
-        nomeFantasia: item.nomeFantasia || '',
+        empresa: item.empresa || item.razao_social || item.nomeFantasia || item.nome_fantasia || 'Sem nome',
+        nomeFantasia: item.nomeFantasia || item.nome_fantasia || '',
         cnpj: item.cnpj || '',
         segmento: item.segmento || segmentos[0] || '-',
-        cidade: item.cidade || cidade || '-',
+        cidade: item.cidade || item.municipio || cidade || '-',
         uf: item.uf || uf,
         telefone: item.telefone || '',
         email: item.email || '',
-        responsavel: item.responsavel || '',
+        responsavel: item.responsavel || item.socios || '',
         endereco: item.endereco || '',
         situacao: item.situacao || 'Ativo',
+        linkedin: normalizarUrlLinkedin(item.linkedin || item.linkedin_url || ''),
         wa: item.wa || ''
       }));
 
@@ -966,7 +978,7 @@
       updateSelecionadosCount();
 
       if (leadsEncontrados.length > 0) {
-        showToast('Busca concluída', `${leadsEncontrados.length} lead(s) retornado(s) pelo n8n.`, 'success');
+        showToast('Busca concluída', `${leadsEncontrados.length} lead(s) validado(s) pelo n8n.`, 'success');
       } else {
         showToast('Busca concluída', 'Nenhum lead encontrado para os filtros informados.', 'warning');
       }
@@ -978,7 +990,6 @@
     }
   }
 
-  // ============ ARMAZENAMENTO LOCAL (SEM GOOGLE SHEETS) ============
   function getSalvos() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -1027,33 +1038,78 @@
     showToast('Leads salvos', `${salvos.length} lead(s) carregado(s) do navegador.`, 'success');
   }
 
-  function exportarCsv() {
+  function exportarContatosCsv() {
     const base = selecionados.size > 0
       ? leadsEncontrados.filter(l => selecionados.has(l.id))
       : leadsEncontrados;
 
     if (base.length === 0) {
-      showToast('Nada para exportar', 'Não há leads na lista atual.', 'warning');
+      showToast('Nada para exportar', 'Não há leads na lista para baixar.', 'warning');
       return;
     }
 
-    const colunas = ['id', 'empresa', 'nomeFantasia', 'cnpj', 'segmento', 'cidade', 'uf', 'telefone', 'email', 'responsavel', 'situacao'];
+    const colunas = [
+      'empresa',
+      'nomeFantasia',
+      'cnpj',
+      'telefone',
+      'email',
+      'responsavel',
+      'linkedin',
+      'segmento',
+      'cidade',
+      'uf',
+      'situacao'
+    ];
+
+    const cabecalho = [
+      'Empresa',
+      'Nome Fantasia',
+      'CNPJ',
+      'Telefone',
+      'E-mail',
+      'Sócios / Responsável',
+      'LinkedIn',
+      'Segmento',
+      'Cidade',
+      'UF',
+      'Situação'
+    ];
+
     const linhas = [
-      colunas.join(';'),
-      ...base.map(item => colunas.map(col => `"${String(item[col] ?? '').replace(/"/g, '""')}"`).join(';'))
+      cabecalho.join(';'),
+      ...base.map(item =>
+        colunas.map(col => `"${String(item[col] ?? '').replace(/"/g, '""')}"`).join(';')
+      )
     ];
 
     const blob = new Blob(['\uFEFF' + linhas.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `leads-industriais-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `contatos-industriais-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('CSV exportado', `${base.length} lead(s) exportado(s).`, 'success');
+
+    showToast('Lista de contatos baixada', `${base.length} contato(s) exportado(s) em CSV.`, 'success');
   }
 
-  // ============ SELEÇÃO E TABELA ============
+  function filtrarLeadsAtuais() {
+    const filter = (document.getElementById('filterInput').value || '').toLowerCase();
+    if (!filter) return leadsEncontrados;
+    return leadsEncontrados.filter(l =>
+      (l.empresa || '').toLowerCase().includes(filter) ||
+      (l.nomeFantasia || '').toLowerCase().includes(filter) ||
+      (l.cnpj || '').toLowerCase().includes(filter) ||
+      (l.segmento || '').toLowerCase().includes(filter) ||
+      (l.cidade || '').toLowerCase().includes(filter) ||
+      (l.telefone || '').toLowerCase().includes(filter) ||
+      (l.email || '').toLowerCase().includes(filter) ||
+      (l.responsavel || '').toLowerCase().includes(filter) ||
+      (l.linkedin || '').toLowerCase().includes(filter)
+    );
+  }
+
   function toggleSelecao(id) {
     if (selecionados.has(id)) selecionados.delete(id);
     else selecionados.add(id);
@@ -1062,16 +1118,7 @@
   }
 
   function toggleSelectAll() {
-    const filter = (document.getElementById('filterInput').value || '').toLowerCase();
-    const filtrados = leadsEncontrados.filter(l => {
-      if (!filter) return true;
-      return (l.empresa || '').toLowerCase().includes(filter) ||
-             (l.cnpj || '').toLowerCase().includes(filter) ||
-             (l.segmento || '').toLowerCase().includes(filter) ||
-             (l.cidade || '').toLowerCase().includes(filter) ||
-             (l.responsavel || '').toLowerCase().includes(filter);
-    });
-
+    const filtrados = filtrarLeadsAtuais();
     const todosMarcados = filtrados.length > 0 && filtrados.every(l => selecionados.has(l.id));
     if (todosMarcados) {
       filtrados.forEach(l => selecionados.delete(l.id));
@@ -1088,16 +1135,7 @@
   }
 
   function renderResultados() {
-    const filter = (document.getElementById('filterInput').value || '').toLowerCase();
-    const filtrados = leadsEncontrados.filter(l => {
-      if (!filter) return true;
-      return (l.empresa || '').toLowerCase().includes(filter) ||
-             (l.cnpj || '').toLowerCase().includes(filter) ||
-             (l.segmento || '').toLowerCase().includes(filter) ||
-             (l.cidade || '').toLowerCase().includes(filter) ||
-             (l.responsavel || '').toLowerCase().includes(filter);
-    });
-
+    const filtrados = filtrarLeadsAtuais();
     const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
     if (paginaAtual > totalPaginas) paginaAtual = totalPaginas;
     const inicio = (paginaAtual - 1) * POR_PAGINA;
@@ -1127,11 +1165,15 @@
 
     tbody.innerHTML = '';
     if (pagina.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:40px;color:var(--gray-500);">Nenhum resultado para o filtro aplicado</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--gray-500);">Nenhum resultado para o filtro aplicado</td></tr>`;
     } else {
       pagina.forEach(lead => {
         const checked = selecionados.has(lead.id) ? 'checked' : '';
         const rowClass = selecionados.has(lead.id) ? 'selected' : '';
+        const linkedinHtml = lead.linkedin
+          ? `<a href="${escapeAttr(lead.linkedin)}" target="_blank" rel="noopener noreferrer" class="action-btn linkedin" title="${escapeAttr(lead.linkedin)}">in LinkedIn</a>`
+          : `<span style="color:var(--gray-400);font-size:12px;">-</span>`;
+
         const tr = document.createElement('tr');
         tr.className = rowClass;
         tr.innerHTML = `
@@ -1146,8 +1188,11 @@
             <span class="tag tag-uf">${escapeHtml(lead.uf || '-')}</span>
           </td>
           <td>
-            ${lead.telefone ? `<div style="font-size:12px;">${escapeHtml(lead.telefone)}</div>` : '<span style="color:var(--gray-400);font-size:12px;">-</span>'}
+            ${lead.telefone ? `<div style="font-size:12px;font-weight:500;">${escapeHtml(lead.telefone)}</div>` : ''}
+            ${lead.email ? `<div style="font-size:11px;color:var(--gray-500);">${escapeHtml(lead.email)}</div>` : ''}
+            ${!lead.telefone && !lead.email ? `<span style="color:var(--gray-400);font-size:12px;">-</span>` : ''}
           </td>
+          <td>${linkedinHtml}</td>
           <td><span class="tag tag-status">${escapeHtml(lead.situacao || 'Ativo')}</span></td>
           <td>
             <button type="button" class="action-btn" onclick="verDetalhes('${escapeAttr(lead.id)}')" title="Ver detalhes">👁</button>
@@ -1185,11 +1230,14 @@
     renderResultados();
   }
 
-  // ============ MODAL, LOADING E TOAST ============
   function verDetalhes(id) {
     const lead = leadsEncontrados.find(l => l.id === id);
     if (!lead) return;
     document.getElementById('modalTitle').textContent = lead.empresa || 'Detalhes do Lead';
+    const linkedinField = lead.linkedin
+      ? `<a href="${escapeAttr(lead.linkedin)}" target="_blank" rel="noopener noreferrer">${escapeHtml(lead.linkedin)}</a>`
+      : 'Não encontrado';
+
     document.getElementById('modalBody').innerHTML = `
       <div class="detail-grid">
         <div class="detail-item"><div class="detail-label">CNPJ</div><div class="detail-value">${escapeHtml(lead.cnpj || '-')}</div></div>
@@ -1198,6 +1246,8 @@
         <div class="detail-item"><div class="detail-label">Município / UF</div><div class="detail-value">${escapeHtml(lead.cidade || '-')} / ${escapeHtml(lead.uf || '-')}</div></div>
         <div class="detail-item"><div class="detail-label">Telefone</div><div class="detail-value">${escapeHtml(lead.telefone || '-')}</div></div>
         <div class="detail-item"><div class="detail-label">E-mail</div><div class="detail-value">${escapeHtml(lead.email || '-')}</div></div>
+        <div class="detail-item full"><div class="detail-label">Sócios / Responsável</div><div class="detail-value">${escapeHtml(lead.responsavel || '-')}</div></div>
+        <div class="detail-item full"><div class="detail-label">LinkedIn</div><div class="detail-value">${linkedinField}</div></div>
         <div class="detail-item full"><div class="detail-label">Endereço</div><div class="detail-value">${escapeHtml(lead.endereco || '-')}</div></div>
       </div>
     `;

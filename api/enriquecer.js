@@ -18,12 +18,16 @@ export default async function handler(req, res) {
     const queryContato = encodeURIComponent(`${nomeBusca} ${cidade || ''} whatsapp contato email`);
     const queryLinkedin = encodeURIComponent(`site:linkedin.com ${nomeBusca} ${socio || ''}`);
 
+    const urlBrasilApi = 'https://brasilapi.com.br' + cnpjLimpo;
+    const urlJinaContato = 'https://jina.ai' + queryContato;
+    const urlJinaLinkedin = 'https://jina.ai' + queryLinkedin;
+
     const [resRfb, resWeb, resLinkedin] = await Promise.allSettled([
       cnpjLimpo
-        ? fetch(`https://brasilapi.com.br{cnpjLimpo}`).then(r => (r.ok ? r.json() : {}))
+        ? fetch(urlBrasilApi).then(r => (r.ok ? r.json() : {}))
         : Promise.resolve({}),
-      fetch(`https://jina.ai{queryContato}`).then(r => r.text()),
-      fetch(`https://jina.ai{queryLinkedin}`).then(r => r.text())
+      fetch(urlJinaContato).then(r => r.text()),
+      fetch(urlJinaLinkedin).then(r => r.text())
     ]);
 
     const rfb = resRfb.status === 'fulfilled' ? resRfb.value : {};

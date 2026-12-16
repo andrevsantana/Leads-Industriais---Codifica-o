@@ -635,7 +635,7 @@
       <p>Buscador inteligente de leads industriais por segmento, UF e município</p>
       <div class="badge">
         <span class="dot"></span>
-        <span>Integrado com n8n • IBGE</span>
+        <span>Vercel • IBGE</span>
       </div>
     </div>
   </div>
@@ -695,7 +695,7 @@
           <div class="btn-group">
             <button type="submit" class="btn btn-primary btn-block" id="btnBuscar">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-              Buscar Leads no n8n
+              Buscar Leads
             </button>
           </div>
           <div class="btn-group" style="margin-top:10px;">
@@ -733,7 +733,7 @@
               <path d="M9 12h6m-3-3v6m-7 4h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
             </svg>
             <h3>Nenhuma busca realizada</h3>
-            <p>Selecione o estado (UF), o município e os segmentos, depois clique em "Buscar Leads no n8n"</p>
+            <p>Selecione o estado (UF), o município e os segmentos, depois clique em "Buscar Leads"</p>
           </div>
 
           <div id="tableArea" class="hidden">
@@ -766,7 +766,7 @@
   <div class="loading-box">
     <div class="spinner"></div>
     <h3 id="loadingTitle">Buscando leads...</h3>
-    <p id="loadingMessage">Enviando filtros para o n8n</p>
+    <p id="loadingMessage">Consultando dados e validando leads</p>
     <div class="progress-bar">
       <div class="progress-fill" id="progressFill" style="width: 0%"></div>
     </div>
@@ -786,7 +786,9 @@
 </div>
 
 <script>
-  const N8N_WEBHOOK_URL = 'https://SEU-N8N.exemplo.com/webhook/buscar-leads';
+  // Usa a rota serverless /api/buscar-leads na Vercel por padrão,
+  // ou troque pela URL completa do seu Webhook no n8n se quiser usar o n8n diretamente.
+  const N8N_WEBHOOK_URL = '/api/buscar-leads';
   const STORAGE_KEY = 'prospeccao_leads_salvos_v1';
 
   const UFS = {
@@ -928,12 +930,8 @@
       showToast('Atenção', 'Selecione ao menos um segmento.', 'warning');
       return;
     }
-    if (!N8N_WEBHOOK_URL || N8N_WEBHOOK_URL.includes('SEU-N8N.exemplo.com')) {
-      showToast('Configure o n8n', 'Defina a URL do seu Webhook em N8N_WEBHOOK_URL no código.', 'warning');
-      return;
-    }
 
-    showLoading('Buscando leads no n8n...', `UF: ${uf}${cidade ? ' • ' + cidade : ' • Todos os municípios'}`);
+    showLoading('Buscando leads...', `UF: ${uf}${cidade ? ' • ' + cidade : ' • Todos os municípios'}`);
     startProgress();
 
     try {
@@ -947,7 +945,7 @@
       const data = await resp.json();
 
       if (data && data.ok === false) {
-        throw new Error(data.validacao?.motivo || data.erro || 'Validação reprovou os filtros.');
+        throw new Error(data.validacao?.motivo || data.error || 'Validação reprovou os filtros.');
       }
 
       const rawItems = Array.isArray(data)
@@ -978,12 +976,12 @@
       updateSelecionadosCount();
 
       if (leadsEncontrados.length > 0) {
-        showToast('Busca concluída', `${leadsEncontrados.length} lead(s) validado(s) pelo n8n.`, 'success');
+        showToast('Busca concluída', `${leadsEncontrados.length} lead(s) validado(s).`, 'success');
       } else {
         showToast('Busca concluída', 'Nenhum lead encontrado para os filtros informados.', 'warning');
       }
     } catch (err) {
-      showToast('Erro na busca', err.message || 'Falha ao conectar ao Webhook do n8n.', 'error');
+      showToast('Erro na busca', err.message || 'Falha ao buscar leads.', 'error');
     } finally {
       stopProgress();
       hideLoading();

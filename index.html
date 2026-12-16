@@ -632,6 +632,33 @@
             <label class="form-label">Estado (UF) <span class="required">*</span></label>
             <select class="form-control" id="ufSelect" required>
               <option value="">Selecione o estado...</option>
+              <option value="AC">AC - Acre</option>
+              <option value="AL">AL - Alagoas</option>
+              <option value="AP">AP - Amapá</option>
+              <option value="AM">AM - Amazonas</option>
+              <option value="BA">BA - Bahia</option>
+              <option value="CE">CE - Ceará</option>
+              <option value="DF">DF - Distrito Federal</option>
+              <option value="ES">ES - Espírito Santo</option>
+              <option value="GO">GO - Goiás</option>
+              <option value="MA">MA - Maranhão</option>
+              <option value="MT">MT - Mato Grosso</option>
+              <option value="MS">MS - Mato Grosso do Sul</option>
+              <option value="MG">MG - Minas Gerais</option>
+              <option value="PA">PA - Pará</option>
+              <option value="PB">PB - Paraíba</option>
+              <option value="PR">PR - Paraná</option>
+              <option value="PE">PE - Pernambuco</option>
+              <option value="PI">PI - Piauí</option>
+              <option value="RJ">RJ - Rio de Janeiro</option>
+              <option value="RN">RN - Rio Grande do Norte</option>
+              <option value="RS">RS - Rio Grande do Sul</option>
+              <option value="RO">RO - Rondônia</option>
+              <option value="RR">RR - Roraima</option>
+              <option value="SC">SC - Santa Catarina</option>
+              <option value="SP">SP - São Paulo</option>
+              <option value="SE">SE - Sergipe</option>
+              <option value="TO">TO - Tocantins</option>
             </select>
           </div>
 
@@ -751,537 +778,26 @@
   const N8N_WEBHOOK_URL = '/api/enriquecer';
   const STORAGE_KEY = 'prospeccao_leads_salvos_v1';
 
-  const UFS = {
-    AC:'Acre',AL:'Alagoas',AM:'Amazonas',AP:'Amapá',BA:'Bahia',CE:'Ceará',DF:'Distrito Federal',
-    ES:'Espírito Santo',GO:'Goiás',MA:'Maranhão',MT:'Mato Grosso',MS:'Mato Grosso do Sul',
-    MG:'Minas Gerais',PA:'Pará',PB:'Paraíba',PR:'Paraná',PE:'Pernambuco',PI:'Piauí',
-    RJ:'Rio de Janeiro',RN:'Rio Grande do Norte',RS:'Rio Grande do Sul',RO:'Rondônia',
-    RR:'Roraima',SC:'Santa Catarina',SP:'São Paulo',SE:'Sergipe',TO:'Tocantins'
-  };
-
-  const SEGMENTOS = [
-    'Indústrias Químicas',
-    'Produtos de Limpeza e Saneantes',
-    'Alimentos (Geral e Processados)',
-    'Sorvetes e Gelados',
-    'Molhos Envasados e Condimentos',
-    'Tapiocas e Derivados de Mandioca',
-    'Laticínios (Queijo, Iogurte, Manteiga)',
-    'Cerveja Artesanal e Bebidas',
-    'Frigoríficos e Carnes',
-    'Cosméticos e Higiene',
-    'Farmacêutico',
-    'Outras Indústrias / Fábricas'
-  ];
-
-  let leadsEncontrados = [];
-  let selecionados = new Set();
-  let paginaAtual = 1;
-  const POR_PAGINA = 15;
-  let progressInterval = null;
-  let appInicializado = false;
-
-  function iniciarAplicacao() {
-    if (appInicializado) {
-      initUfs();
-      return;
-    }
-    appInicializado = true;
-    initUfs();
-    initSegmentos();
-    atualizarTotalSalvos();
-
-    const ufSelect = document.getElementById('ufSelect');
-    const searchForm = document.getElementById('searchForm');
-    const filterInput = document.getElementById('filterInput');
-
-    if (ufSelect && !ufSelect.dataset.bound) {
-      ufSelect.addEventListener('change', onUfChange);
-      ufSelect.dataset.bound = '1';
-    }
-    if (searchForm && !searchForm.dataset.bound) {
-      searchForm.addEventListener('submit', onBuscar);
-      searchForm.dataset.bound = '1';
-    }
-    if (filterInput && !filterInput.dataset.bound) {
-      filterInput.addEventListener('input', () => {
-        paginaAtual = 1;
-        renderResultados();
-      });
-      filterInput.dataset.bound = '1';
-    }
-  }
-
-  document.addEventListener('DOMContentLoaded', iniciarAplicacao);
-  window.addEventListener('load', iniciarAplicacao);
-
-  function initUfs() {
-    const sel = document.getElementById('ufSelect');
-    if (!sel) return;
-    if (sel.options.length > 1) return;
-
-    Object.keys(UFS).sort().forEach(uf => {
-      const opt = document.createElement('option');
-      opt.value = uf;
-      opt.textContent = `${uf} - ${UFS[uf]}`;
-      sel.appendChild(opt);
-    });
-  }
-
-  function initSegmentos() {
-    const list = document.getElementById('segmentosList');
-    if (!list || list.children.length > 0) return;
-
-    SEGMENTOS.forEach((seg, i) => {
-      const label = document.createElement('label');
-      label.className = 'checkbox-item';
-      label.innerHTML = `<input type="checkbox" value="${escapeAttr(seg)}" ${i < 4 ? 'checked' : ''}> <span>${escapeHtml(seg)}</span>`;
-      list.appendChild(label);
-    });
-  }
-
-  function selectAllSegments(check) {
-    document.querySelectorAll('#segmentosList input[type="checkbox"]').forEach(cb => cb.checked = check);
-  }
-
-  async function onUfChange() {
-    const uf = document.getElementById('ufSelect').value;
-    const cidadeSel = document.getElementById('cidadeSelect');
-    cidadeSel.innerHTML = '<option value="">Todos os municípios</option>';
-    cidadeSel.disabled = !uf;
-
-    if (!uf) return;
-
-    cidadeSel.innerHTML = '<option value="">Carregando municípios...</option>';
-    cidadeSel.disabled = true;
-
-    try {
-      const url = `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${encodeURIComponent(uf)}/municipios?orderBy=nome`;
-      const resp = await fetch(url);
-      if (!resp.ok) throw new Error('Falha ao consultar municípios');
-      const municipios = await resp.json();
-
-      cidadeSel.innerHTML = '<option value="">Todos os municípios</option>';
-      (municipios || []).forEach(m => {
-        const nome = m && m.nome ? m.nome : '';
-        if (!nome) return;
-        const opt = document.createElement('option');
-        opt.value = nome;
-        opt.textContent = nome;
-        cidadeSel.appendChild(opt);
-      });
-      cidadeSel.disabled = false;
-    } catch {
-      cidadeSel.innerHTML = '<option value="">Todos os municípios</option>';
-      cidadeSel.disabled = false;
-      showToast('Aviso', 'Não foi possível carregar a lista de municípios agora.', 'warning');
-    }
-  }
-
-  function normalizarUrlLinkedin(url) {
-    const limpa = String(url || '').trim();
-    if (!limpa) return '';
-    return /^https?:\/\//i.test(limpa) ? limpa : `https://${limpa}`;
-  }
-
-  async function onBuscar(e) {
-    e.preventDefault();
-    const uf = document.getElementById('ufSelect').value;
-    const cidade = document.getElementById('cidadeSelect').value;
-    const segmentos = Array.from(document.querySelectorAll('#segmentosList input:checked')).map(cb => cb.value);
-
-    if (!uf) {
-      showToast('Atenção', 'Selecione um estado.', 'warning');
-      return;
-    }
-    if (segmentos.length === 0) {
-      showToast('Atenção', 'Selecione ao menos um segmento.', 'warning');
-      return;
-    }
-
-    showLoading('Buscando leads...', `UF: ${uf}${cidade ? ' • ' + cidade : ' • Todos os municípios'}`);
-    startProgress();
-
-    try {
-      const resp = await fetch(N8N_WEBHOOK_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uf, cidade, segmentos })
-      });
-
-      if (!resp.ok) throw new Error(`Erro HTTP ${resp.status}`);
-      const data = await resp.json();
-
-      if (data && data.ok === false) {
-        throw new Error(data.validacao?.motivo || data.error || 'Validação reprovou os filtros.');
-      }
-
-      const rawItems = Array.isArray(data)
-        ? data
-        : (Array.isArray(data?.items) ? data.items : (Array.isArray(data?.data) ? data.data : []));
-
-      leadsEncontrados = rawItems.map((item, idx) => ({
-        id: String(item.id || item.cnpj || `${uf}-${cidade || 'all'}-${idx}`),
-        empresa: item.empresa || item.razao_social || item.nomeFantasia || item.nome_fantasia || 'Sem nome',
-        nomeFantasia: item.nomeFantasia || item.nome_fantasia || '',
-        cnpj: item.cnpj || '',
-        segmento: item.segmento || segmentos[0] || '-',
-        cidade: item.cidade || item.municipio || cidade || '-',
-        uf: item.uf || uf,
-        telefone: item.telefone || '',
-        email: item.email || '',
-        responsavel: item.responsavel || item.socios || '',
-        endereco: item.endereco || '',
-        situacao: item.situacao || 'Ativo',
-        linkedin: normalizarUrlLinkedin(item.linkedin || item.linkedin_url || ''),
-        wa: item.wa || ''
-      }));
-
-      selecionados.clear();
-      paginaAtual = 1;
-      renderResultados();
-      document.getElementById('statEncontrados').textContent = leadsEncontrados.length;
-      updateSelecionadosCount();
-
-      if (leadsEncontrados.length > 0) {
-        showToast('Busca concluída', `${leadsEncontrados.length} lead(s) encontrado(s).`, 'success');
-      } else {
-        showToast('Busca concluída', 'Nenhum lead encontrado para os filtros informados.', 'warning');
-      }
-    } catch (err) {
-      showToast('Erro na busca', err.message || 'Falha ao buscar leads.', 'error');
-    } finally {
-      stopProgress();
-      hideLoading();
-    }
-  }
-
-  function getSalvos() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function setSalvos(lista) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(lista));
-    atualizarTotalSalvos();
-  }
-
-  function atualizarTotalSalvos() {
-    document.getElementById('statTotal').textContent = getSalvos().length;
-  }
-
-  function salvarSelecionados() {
-    if (selecionados.size === 0) return;
-    const atuais = getSalvos();
-    const mapa = new Map(atuais.map(item => [item.cnpj || item.id, item]));
-
-    let adicionados = 0;
-    leadsEncontrados.forEach(lead => {
-      if (selecionados.has(lead.id)) {
-        const chave = lead.cnpj || lead.id;
-        if (!mapa.has(chave)) adicionados++;
-        mapa.set(chave, lead);
-      }
-    });
-
-    setSalvos(Array.from(mapa.values()));
-    showToast('Leads salvos', `${selecionados.size} selecionado(s) (${adicionados} novo(s)) no armazenamento local.`, 'success');
-  }
-
-  function carregarLeadsSalvos() {
-    const salvos = getSalvos();
-    leadsEncontrados = salvos;
-    selecionados.clear();
-    paginaAtual = 1;
-    document.getElementById('statEncontrados').textContent = leadsEncontrados.length;
-    updateSelecionadosCount();
-    renderResultados();
-    showToast('Leads salvos', `${salvos.length} lead(s) carregado(s) do navegador.`, 'success');
-  }
-
-  function exportarContatosCsv() {
-    const base = selecionados.size > 0
-      ? leadsEncontrados.filter(l => selecionados.has(l.id))
-      : leadsEncontrados;
-
-    if (base.length === 0) {
-      showToast('Nada para exportar', 'Não há leads na lista para baixar.', 'warning');
-      return;
-    }
-
-    const colunas = [
-      'empresa',
-      'nomeFantasia',
-      'cnpj',
-      'telefone',
-      'email',
-      'responsavel',
-      'linkedin',
-      'segmento',
-      'cidade',
-      'uf',
-      'situacao'
-    ];
-
-    const cabecalho = [
-      'Empresa',
-      'Nome Fantasia',
-      'CNPJ',
-      'Telefone',
-      'E-mail',
-      'Sócios / Responsável',
-      'LinkedIn',
-      'Segmento',
-      'Cidade',
-      'UF',
-      'Situação'
-    ];
-
-    const linhas = [
-      cabecalho.join(';'),
-      ...base.map(item =>
-        colunas.map(col => `"${String(item[col] ?? '').replace(/"/g, '""')}"`).join(';')
-      )
-    ];
-
-    const blob = new Blob(['\uFEFF' + linhas.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `contatos-industriais-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-
-    showToast('Lista de contatos baixada', `${base.length} contato(s) exportado(s) em CSV.`, 'success');
-  }
-
-  function filtrarLeadsAtuais() {
-    const filter = (document.getElementById('filterInput').value || '').toLowerCase();
-    if (!filter) return leadsEncontrados;
-    return leadsEncontrados.filter(l =>
-      (l.empresa || '').toLowerCase().includes(filter) ||
-      (l.nomeFantasia || '').toLowerCase().includes(filter) ||
-      (l.cnpj || '').toLowerCase().includes(filter) ||
-      (l.segmento || '').toLowerCase().includes(filter) ||
-      (l.cidade || '').toLowerCase().includes(filter) ||
-      (l.telefone || '').toLowerCase().includes(filter) ||
-      (l.email || '').toLowerCase().includes(filter) ||
-      (l.responsavel || '').toLowerCase().includes(filter) ||
-      (l.linkedin || '').toLowerCase().includes(filter)
-    );
-  }
-
-  function toggleSelecao(id) {
-    if (selecionados.has(id)) selecionados.delete(id);
-    else selecionados.add(id);
-    updateSelecionadosCount();
-    renderResultados();
-  }
-
-  function toggleSelectAll() {
-    const filtrados = filtrarLeadsAtuais();
-    const todosMarcados = filtrados.length > 0 && filtrados.every(l => selecionados.has(l.id));
-    if (todosMarcados) {
-      filtrados.forEach(l => selecionados.delete(l.id));
-    } else {
-      filtrados.forEach(l => selecionados.add(l.id));
-    }
-    updateSelecionadosCount();
-    renderResultados();
-  }
-
-  function updateSelecionadosCount() {
-    document.getElementById('statSelecionados').textContent = selecionados.size;
-    document.getElementById('btnSalvar').disabled = selecionados.size === 0;
-  }
-
-  function renderResultados() {
-    const filtrados = filtrarLeadsAtuais();
-    const totalPaginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
-    if (paginaAtual > totalPaginas) paginaAtual = totalPaginas;
-    const inicio = (paginaAtual - 1) * POR_PAGINA;
-    const pagina = filtrados.slice(inicio, inicio + POR_PAGINA);
-
-    const empty = document.getElementById('emptyState');
-    const table = document.getElementById('tableArea');
-    const toolbar = document.getElementById('toolbarArea');
-    const actions = document.getElementById('resultActions');
-    const tbody = document.getElementById('resultsBody');
-    const checkAll = document.getElementById('checkAll');
-
-    if (leadsEncontrados.length === 0) {
-      empty.classList.remove('hidden');
-      table.classList.add('hidden');
-      toolbar.classList.add('hidden');
-      actions.classList.add('hidden');
-      return;
-    }
-
-    empty.classList.add('hidden');
-    table.classList.remove('hidden');
-    toolbar.classList.remove('hidden');
-    actions.classList.remove('hidden');
-
-    checkAll.checked = filtrados.length > 0 && filtrados.every(l => selecionados.has(l.id));
-
-    tbody.innerHTML = '';
-    if (pagina.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--gray-500);">Nenhum resultado para o filtro aplicado</td></tr>`;
-    } else {
-      pagina.forEach(lead => {
-        const checked = selecionados.has(lead.id) ? 'checked' : '';
-        const rowClass = selecionados.has(lead.id) ? 'selected' : '';
-        const linkedinHtml = lead.linkedin
-          ? `<a href="${escapeAttr(lead.linkedin)}" target="_blank" rel="noopener noreferrer" class="action-btn linkedin" title="${escapeAttr(lead.linkedin)}">in LinkedIn</a>`
-          : `<span style="color:var(--gray-400);font-size:12px;">-</span>`;
-
-        const tr = document.createElement('tr');
-        tr.className = rowClass;
-        tr.innerHTML = `
-          <td><input type="checkbox" ${checked} onchange="toggleSelecao('${escapeAttr(lead.id)}')"></td>
-          <td>
-            <span class="company-name">${escapeHtml(lead.empresa || lead.nomeFantasia || 'Sem nome')}</span>
-            <span class="company-cnpj">${escapeHtml(lead.cnpj || '')}</span>
-          </td>
-          <td><span class="tag tag-segment">${escapeHtml(lead.segmento || '-')}</span></td>
-          <td>
-            <div style="font-weight:500;">${escapeHtml(lead.cidade || '-')}</div>
-            <span class="tag tag-uf">${escapeHtml(lead.uf || '-')}</span>
-          </td>
-          <td>
-            ${lead.telefone ? `<div style="font-size:12px;font-weight:500;">${escapeHtml(lead.telefone)}</div>` : ''}
-            ${lead.email ? `<div style="font-size:11px;color:var(--gray-500);">${escapeHtml(lead.email)}</div>` : ''}
-            ${!lead.telefone && !lead.email ? `<span style="color:var(--gray-400);font-size:12px;">-</span>` : ''}
-          </td>
-          <td>${linkedinHtml}</td>
-          <td><span class="tag tag-status">${escapeHtml(lead.situacao || 'Ativo')}</span></td>
-          <td>
-            <button type="button" class="action-btn" onclick="verDetalhes('${escapeAttr(lead.id)}')" title="Ver detalhes">👁</button>
-            ${lead.wa ? `<a href="${escapeAttr(lead.wa)}" target="_blank" rel="noopener noreferrer" class="action-btn whatsapp" title="WhatsApp">💬</a>` : ''}
-          </td>
-        `;
-        tbody.appendChild(tr);
-      });
-    }
-
-    renderPaginacao(filtrados.length, totalPaginas);
-  }
-
-  function renderPaginacao(total, totalPaginas) {
-    const pag = document.getElementById('pagination');
-    const inicio = total === 0 ? 0 : (paginaAtual - 1) * POR_PAGINA + 1;
-    const fim = Math.min(paginaAtual * POR_PAGINA, total);
-
-    let buttons = `<button type="button" class="page-btn" ${paginaAtual <= 1 ? 'disabled' : ''} onclick="irPagina(${paginaAtual - 1})">Anterior</button>`;
-    for (let p = 1; p <= totalPaginas; p++) {
-      if (p === 1 || p === totalPaginas || (p >= paginaAtual - 2 && p <= paginaAtual + 2)) {
-        buttons += `<button type="button" class="page-btn ${p === paginaAtual ? 'active' : ''}" onclick="irPagina(${p})">${p}</button>`;
-      }
-    }
-    buttons += `<button type="button" class="page-btn" ${paginaAtual >= totalPaginas ? 'disabled' : ''} onclick="irPagina(${paginaAtual + 1})">Próxima</button>`;
-
-    pag.innerHTML = `
-      <div class="pagination-info">Mostrando ${inicio}–${fim} de ${total}</div>
-      <div class="pagination-controls">${buttons}</div>
-    `;
-  }
-
-  function irPagina(p) {
-    paginaAtual = p;
-    renderResultados();
-  }
-
-  function verDetalhes(id) {
-    const lead = leadsEncontrados.find(l => l.id === id);
-    if (!lead) return;
-    document.getElementById('modalTitle').textContent = lead.empresa || 'Detalhes do Lead';
-    const linkedinField = lead.linkedin
-      ? `<a href="${escapeAttr(lead.linkedin)}" target="_blank" rel="noopener noreferrer">${escapeHtml(lead.linkedin)}</a>`
-      : 'Não encontrado';
-
-    document.getElementById('modalBody').innerHTML = `
-      <div class="detail-grid">
-        <div class="detail-item"><div class="detail-label">CNPJ</div><div class="detail-value">${escapeHtml(lead.cnpj || '-')}</div></div>
-        <div class="detail-item"><div class="detail-label">Situação</div><div class="detail-value">${escapeHtml(lead.situacao || '-')}</div></div>
-        <div class="detail-item"><div class="detail-label">Segmento</div><div class="detail-value">${escapeHtml(lead.segmento || '-')}</div></div>
-        <div class="detail-item"><div class="detail-label">Município / UF</div><div class="detail-value">${escapeHtml(lead.cidade || '-')} / ${escapeHtml(lead.uf || '-')}</div></div>
-        <div class="detail-item"><div class="detail-label">Telefone</div><div class="detail-value">${escapeHtml(lead.telefone || '-')}</div></div>
-        <div class="detail-item"><div class="detail-label">E-mail</div><div class="detail-value">${escapeHtml(lead.email || '-')}</div></div>
-        <div class="detail-item full"><div class="detail-label">Sócios / Responsável</div><div class="detail-value">${escapeHtml(lead.responsavel || '-')}</div></div>
-        <div class="detail-item full"><div class="detail-label">LinkedIn</div><div class="detail-value">${linkedinField}</div></div>
-        <div class="detail-item full"><div class="detail-label">Endereço</div><div class="detail-value">${escapeHtml(lead.endereco || '-')}</div></div>
-      </div>
-    `;
-    document.getElementById('modalBackdrop').classList.add('active');
-  }
-
-  function closeModal() {
-    document.getElementById('modalBackdrop').classList.remove('active');
-  }
-
-  function showLoading(title, message) {
-    document.getElementById('loadingTitle').textContent = title;
-    document.getElementById('loadingMessage').textContent = message;
-    document.getElementById('progressFill').style.width = '15%';
-    document.getElementById('loadingOverlay').classList.add('active');
-  }
-
-  function hideLoading() {
-    document.getElementById('loadingOverlay').classList.remove('active');
-  }
-
-  function startProgress() {
-    stopProgress();
-    let pct = 15;
-    progressInterval = setInterval(() => {
-      pct = Math.min(90, pct + 10);
-      document.getElementById('progressFill').style.width = pct + '%';
-    }, 400);
-  }
-
-  function stopProgress() {
-    if (progressInterval) {
-      clearInterval(progressInterval);
-      progressInterval = null;
-    }
-    document.getElementById('progressFill').style.width = '100%';
-  }
-
-  function showToast(title, message, type = 'info') {
-    const container = document.getElementById('toastContainer');
-    const icon = type === 'success' ? '✓' : type === 'error' ? '!' : type === 'warning' ? '⚠' : 'i';
-    const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
-    toast.innerHTML = `
-      <div class="toast-icon">${icon}</div>
-      <div class="toast-content">
-        <div class="toast-title">${escapeHtml(title)}</div>
-        <div class="toast-message">${escapeHtml(message)}</div>
-      </div>
-    `;
-    container.appendChild(toast);
-    setTimeout(() => toast.remove(), 4500);
-  }
-
-  function escapeHtml(str) {
-    return String(str ?? '')
-      .replace(/&/g, '&')
-      .replace(/</g, '<')
-      .replace(/>/g, '>')
-      .replace(/"/g, '"');
-  }
-
-  function escapeAttr(str) {
-    return String(str ?? '').replace(/'/g, ''').replace(/"/g, '"');
-  }
-
-  // Garante o preenchimento imediato das UFs mesmo se eventos anteriores forem bloqueados
-  initUfs();
-</script>
-</body>
-</html>
+  const CIDADES_RESERVA = {
+    AC: ['Rio Branco', 'Cruzeiro do Sul', 'Sena Madureira', 'Tarauacá'],
+    AL: ['Maceió', 'Arapiraca', 'Palmeira dos Índios', 'Rio Largo', 'Penedo'],
+    AM: ['Manaus', 'Parintins', 'Itacoatiara', 'Manacapuru', 'Coari'],
+    AP: ['Macapá', 'Santana', 'Laranjal do Jari', 'Oiapoque'],
+    BA: ['Salvador', 'Feira de Santana', 'Vitória da Conquista', 'Camaçari', 'Ilhéus', 'Juazeiro'],
+    CE: ['Fortaleza', 'Caucaia', 'Juazeiro do Norte', 'Maracanaú', 'Sobral'],
+    DF: ['Brasília'],
+    ES: ['Vitória', 'Vila Velha', 'Serra', 'Cariacica', 'Linhares', 'Colatina'],
+    GO: ['Goiânia', 'Aparecida de Goiânia', 'Anápolis', 'Rio Verde', 'Luziânia'],
+    MA: ['São Luís', 'Imperatriz', 'São José de Ribamar', 'Timon', 'Caxias'],
+    MT: ['Cuiabá', 'Várzea Grande', 'Rondonópolis', 'Sinop', 'Sorriso'],
+    MS: ['Campo Grande', 'Dourados', 'Três Lagoas', 'Corumbá', 'Ponta Porã'],
+    MG: ['Belo Horizonte', 'Uberlândia', 'Contagem', 'Juiz de Fora', 'Betim', 'Montes Claros', 'Uberaba'],
+    PA: ['Belém', 'Ananindeua', 'Santarém', 'Marabá', 'Parauapebas'],
+    PB: ['João Pessoa', 'Campina Grande', 'Santa Rita', 'Patos', 'Bayeux'],
+    PR: ['Curitiba', 'Londrina', 'Maringá', 'Ponta Grossa', 'Cascavel', 'São José dos Pinhais'],
+    PE: ['Recife', 'Jaboatão dos Guararapes', 'Olinda', 'Caruaru', 'Petrolina', 'Paulista'],
+    PI: ['Teresina', 'Parnaíba', 'Picos', 'Piripiri', 'Floriano'],
+    RJ: ['Rio de Janeiro', 'São Gonçalo', 'Duque de Caxias', 'Nova Iguaçu', 'Niterói', 'Campos dos Goytacazes', 'Volta Redonda'],
+    RN: ['Natal', 'Mossoró', 'Parnamirim', 'São Gonçalo do Amarante', 'Macaíba'],
+    RS: ['Porto Alegre', 'Caxias do Sul', 'Canoas', 'Pelotas', 'Santa Maria', 'Gravataí', 'Novo Hamburgo'],
+    RO: ['Porto Velho', 'Ji-Par

@@ -47,6 +47,7 @@
     box-shadow: var(--shadow-xl);
     position: relative;
     overflow: hidden;
+    text-align: center;
   }
   .header::before {
     content: '';
@@ -58,38 +59,25 @@
     background: radial-gradient(circle, rgba(255,255,255,0.1) 0%, transparent 70%);
     border-radius: 50%;
   }
-  .header-content { position: relative; z-index: 1; }
+  .header-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
   .header h1 {
     font-size: 28px;
     font-weight: 700;
     margin-bottom: 6px;
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 12px;
+    flex-wrap: wrap;
   }
-  .header p { opacity: 0.9; font-size: 14px; }
-  .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    background: rgba(255,255,255,0.2);
-    padding: 4px 12px;
-    border-radius: 20px;
-    font-size: 12px;
-    font-weight: 500;
-    margin-top: 12px;
-    backdrop-filter: blur(10px);
-  }
-  .badge .dot {
-    width: 8px; height: 8px;
-    background: #10b981;
-    border-radius: 50%;
-    animation: pulse 2s infinite;
-  }
-  @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.5; }
-  }
+  .header p { opacity: 0.92; font-size: 14px; max-width: 680px; }
   .grid {
     display: grid;
     grid-template-columns: 380px 1fr;
@@ -606,24 +594,6 @@
     transition: width 0.3s;
   }
   .hidden { display: none !important; }
-  .api-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    padding: 4px 10px;
-    border-radius: 20px;
-    background: var(--gray-100);
-    color: var(--gray-600);
-    margin-left: auto;
-  }
-  .api-status.online { background: #d1fae5; color: #065f46; }
-  .api-status.offline { background: #fee2e2; color: #991b1b; }
-  .api-status .dot-sm {
-    width: 6px; height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-  }
 </style>
 </head>
 <body>
@@ -633,10 +603,6 @@
     <div class="header-content">
       <h1>🏭 Prospecção Industrial B2B</h1>
       <p>Buscador inteligente de leads industriais por segmento, UF e município</p>
-      <div class="badge">
-        <span class="dot"></span>
-        <span>Vercel • IBGE</span>
-      </div>
     </div>
   </div>
 
@@ -659,10 +625,6 @@
     <div class="card">
       <div class="card-header">
         <div class="card-title">🔍 Filtros de Busca</div>
-        <span class="api-status" id="apiStatus">
-          <span class="dot-sm"></span>
-          <span>Verificando IBGE...</span>
-        </span>
       </div>
       <div class="card-body">
         <form id="searchForm">
@@ -817,23 +779,47 @@
   let paginaAtual = 1;
   const POR_PAGINA = 15;
   let progressInterval = null;
+  let appInicializado = false;
 
-  document.addEventListener('DOMContentLoaded', () => {
+  function iniciarAplicacao() {
+    if (appInicializado) {
+      initUfs();
+      return;
+    }
+    appInicializado = true;
     initUfs();
     initSegmentos();
-    verificarIbge();
     atualizarTotalSalvos();
 
-    document.getElementById('ufSelect').addEventListener('change', onUfChange);
-    document.getElementById('searchForm').addEventListener('submit', onBuscar);
-    document.getElementById('filterInput').addEventListener('input', () => {
-      paginaAtual = 1;
-      renderResultados();
-    });
-  });
+    const ufSelect = document.getElementById('ufSelect');
+    const searchForm = document.getElementById('searchForm');
+    const filterInput = document.getElementById('filterInput');
+
+    if (ufSelect && !ufSelect.dataset.bound) {
+      ufSelect.addEventListener('change', onUfChange);
+      ufSelect.dataset.bound = '1';
+    }
+    if (searchForm && !searchForm.dataset.bound) {
+      searchForm.addEventListener('submit', onBuscar);
+      searchForm.dataset.bound = '1';
+    }
+    if (filterInput && !filterInput.dataset.bound) {
+      filterInput.addEventListener('input', () => {
+        paginaAtual = 1;
+        renderResultados();
+      });
+      filterInput.dataset.bound = '1';
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', iniciarAplicacao);
+  window.addEventListener('load', iniciarAplicacao);
 
   function initUfs() {
     const sel = document.getElementById('ufSelect');
+    if (!sel) return;
+    if (sel.options.length > 1) return;
+
     Object.keys(UFS).sort().forEach(uf => {
       const opt = document.createElement('option');
       opt.value = uf;
@@ -844,6 +830,8 @@
 
   function initSegmentos() {
     const list = document.getElementById('segmentosList');
+    if (!list || list.children.length > 0) return;
+
     SEGMENTOS.forEach((seg, i) => {
       const label = document.createElement('label');
       label.className = 'checkbox-item';
@@ -854,24 +842,6 @@
 
   function selectAllSegments(check) {
     document.querySelectorAll('#segmentosList input[type="checkbox"]').forEach(cb => cb.checked = check);
-  }
-
-  async function verificarIbge() {
-    const statusEl = document.getElementById('apiStatus');
-    try {
-      const resp = await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados/SP/municipios?orderBy=nome');
-      if (!resp.ok) throw new Error('HTTP ' + resp.status);
-      const data = await resp.json();
-      if (Array.isArray(data) && data.length > 0) {
-        statusEl.className = 'api-status online';
-        statusEl.innerHTML = '<span class="dot-sm"></span><span>IBGE Online</span>';
-      } else {
-        throw new Error('Lista vazia');
-      }
-    } catch {
-      statusEl.className = 'api-status offline';
-      statusEl.innerHTML = '<span class="dot-sm"></span><span>IBGE Indisponível</span>';
-    }
   }
 
   async function onUfChange() {
@@ -888,7 +858,7 @@
     try {
       const url = `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${encodeURIComponent(uf)}/municipios?orderBy=nome`;
       const resp = await fetch(url);
-      if (!resp.ok) throw new Error('Falha ao consultar IBGE');
+      if (!resp.ok) throw new Error('Falha ao consultar municípios');
       const municipios = await resp.json();
 
       cidadeSel.innerHTML = '<option value="">Todos os municípios</option>';
@@ -902,9 +872,9 @@
       });
       cidadeSel.disabled = false;
     } catch {
-      cidadeSel.innerHTML = '<option value="">Todos os municípios (erro ao carregar)</option>';
+      cidadeSel.innerHTML = '<option value="">Todos os municípios</option>';
       cidadeSel.disabled = false;
-      showToast('Erro', 'Não foi possível carregar os municípios do estado.', 'error');
+      showToast('Aviso', 'Não foi possível carregar a lista de municípios agora.', 'warning');
     }
   }
 
@@ -974,7 +944,7 @@
       updateSelecionadosCount();
 
       if (leadsEncontrados.length > 0) {
-        showToast('Busca concluída', `${leadsEncontrados.length} lead(s) validado(s).`, 'success');
+        showToast('Busca concluída', `${leadsEncontrados.length} lead(s) encontrado(s).`, 'success');
       } else {
         showToast('Busca concluída', 'Nenhum lead encontrado para os filtros informados.', 'warning');
       }
@@ -1309,6 +1279,9 @@
   function escapeAttr(str) {
     return String(str ?? '').replace(/'/g, ''').replace(/"/g, '"');
   }
+
+  // Garante o preenchimento imediato das UFs mesmo se eventos anteriores forem bloqueados
+  initUfs();
 </script>
 </body>
 </html>
